@@ -1,0 +1,43 @@
+name: Keep Supabase Alive
+
+on:
+  schedule:
+    - cron: '0 10 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ping Supabase REST API
+        run: |
+          response=$(curl -s -o /dev/null -w "%{http_code}" -X GET "${{ secrets.VITE_SUPABASE_URL }}/rest/v1/profiles?select=*&limit=1" \
+            -H "apikey: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}")
+
+          echo "HTTP Status: $response"
+          if [ "$response" -ne 200 ]; then
+            exit 1
+          fi
+
+      - name: Force-push single commit on ping branch
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+
+          # Crea un branch completamente vuoto e senza cronologia precedente
+          git checkout --orphan temp-ping
+          git rm -rf . 2>/dev/null || true
+
+          # Crea il file con il timestamp e fa l'unico commit
+          date -u > last_ping.txt
+          git add last_ping.txt
+          git commit -m "chore: keep-alive ping [skip ci]"
+
+          # Sovrascrive il branch remoto 'ping' con questo singolo commit
+          git push --force origin temp-ping:ping
